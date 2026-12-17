@@ -1,0 +1,9 @@
+db:
+  image: postgres:16
+  name: app
+  user: app
+  port: 5432
+  storage: 1Gi
+
+secrets:
+  dbPassword: ""
