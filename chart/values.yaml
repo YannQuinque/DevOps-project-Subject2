@@ -1,6 +1,6 @@
 api:
   image:
-    repository: A_COMPLETER/nom-de-l-image
+    repository: aurelienjourdan/api-items
     tag: latest
   replicas: 2
   port: 8000
