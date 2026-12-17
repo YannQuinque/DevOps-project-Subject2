@@ -1,3 +1,12 @@
+api:
+  image:
+    repository: A_COMPLETER/nom-de-l-image
+    tag: latest
+  replicas: 2
+  port: 8000
+  service:
+    port: 80
+
 db:
   image: postgres:16
   name: app
