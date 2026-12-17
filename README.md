@@ -149,3 +149,5 @@ Supprime le cluster et toutes les ressources qu'il contient (load balancer, disq
 | Personne B | Terraform, chart Helm (base de données, Service), scripts de déploiement |
 
 Workflow Git : une branche par tâche (`feat/`, `infra/`, `fix/`, `docs/`), fusion dans `main` par pull request relue par l'autre membre.
+
+Documentation de l'application (API, tests, Docker, CI/CD) : [app/README.md](app/README.md)
