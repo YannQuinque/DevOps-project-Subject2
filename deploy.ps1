@@ -35,4 +35,5 @@ helm upgrade --install $Release ./chart -f $SecretsFile --wait --timeout 10m
 Assert-Success "helm upgrade --install"
 
 kubectl get pods,svc
-Write-Host "==> Déploiement terminé"
+$Ip = kubectl get service "$Release-api" -o jsonpath="{.status.loadBalancer.ingress[0].ip}"
+Write-Host "==> Déploiement terminé : http://$Ip/docs"
