@@ -1,1 +1,5 @@
 .env
+secrets*.yaml
+.venv/
+
+__pycache__/
