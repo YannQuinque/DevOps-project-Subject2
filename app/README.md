@@ -34,7 +34,7 @@ L'API n'a **aucun identifiant en dur**. Elle lit :
 
 | Méthode | Route | Description | Codes |
 |---|---|---|---|
-| GET | `/health` | Vérifie l'API **et** la base | 200, 503 |
+| GET | `/health` | Vérifie l'API **et** la base, renvoie aussi le nom du Pod (`instance`) | 200, 503 |
 | POST | `/items` | Crée un item | 201, 422 |
 | GET | `/items` | Liste les items | 200 |
 | GET | `/items/{id}` | Lit un item | 200, 404 |
@@ -60,7 +60,7 @@ pytest app/tests -v
 
 ### Test de bout en bout (E2E)
 
-Réalisé sur **Minikube** : déploiement du chart Helm, 3 pods `Running` (2 API + 1 PostgreSQL), puis `GET /health` → `{"status":"ok"}` et création d'un item via `POST /items` à travers un `kubectl port-forward`.
+Réalisé sur **Minikube** : déploiement du chart Helm, 3 pods `Running` (2 API + 1 PostgreSQL), puis `GET /health` → `{"status":"ok","instance":"<nom du pod>"}` et création d'un item via `POST /items` à travers un `kubectl port-forward`.
 Cela prouve que la chaîne complète fonctionne : client → Service → API → Service PostgreSQL → base.
 
 *(Ajouter ici une capture d'écran du résultat. Test sur AKS : à compléter.)*
