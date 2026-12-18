@@ -7,7 +7,7 @@ Projet DevOps — EFREI Paris. Déploiement automatisé d'une API FastAPI connec
 | Composant | Technologie | Rôle |
 |---|---|---|
 | Cluster Kubernetes managé | AKS (Azure), créé avec Terraform | exécute l'ensemble des conteneurs |
-| Application | FastAPI, 2 replicas (Deployment) | API web qui lit et écrit en base |
+| Application | FastAPI + SQLAlchemy, 2 replicas (Deployment) | API REST de gestion d'items (création, lecture, modification, suppression) |
 | Répartition de charge | Service Kubernetes `LoadBalancer` | crée un load balancer Azure avec une IP publique et répartit le trafic entre les 2 replicas |
 | Base de données | PostgreSQL 16, 1 replica (Deployment) | stockage des données |
 | Persistance | PersistentVolumeClaim (disque managé Azure) | conserve les données si le Pod de la base est recréé |
@@ -30,13 +30,16 @@ La base n'est jamais exposée hors du cluster : son Service est de type `Cluster
 
 ```
 .
-├── app/                 # API FastAPI, tests, Dockerfile
+├── app/                 # API FastAPI et tests pytest (voir app/README.md)
 ├── chart/               # Chart Helm (API + base de données)
 │   ├── Chart.yaml
 │   ├── values.yaml
 │   └── templates/
 ├── infra/               # Terraform : resource group + cluster AKS
+├── scripts/e2e.ps1      # Test de bout en bout sur un cluster Kubernetes
 ├── .github/workflows/   # Pipeline CI : tests, build et push de l'image
+├── Dockerfile           # Image de l'API
+├── docker-compose.yml   # API + PostgreSQL en local, pour le développement
 ├── deploy.ps1           # Déploiement complet en une commande
 └── destroy.ps1          # Suppression complète de l'infrastructure
 ```
@@ -95,7 +98,9 @@ Le script enchaîne automatiquement :
 1. création du cluster AKS avec Terraform (5 à 10 minutes) ;
 2. récupération des accès au cluster (`az aks get-credentials`) ;
 3. déploiement du chart Helm, en attendant que les Pods soient prêts et que le load balancer ait obtenu son IP publique ;
-4. affichage des ressources déployées.
+4. affichage des ressources déployées et de l'adresse de la documentation de l'API (`http://<IP>/docs`).
+
+Au démarrage, les Pods de l'API restent en `Init:0/1` le temps que PostgreSQL soit prêt : un initContainer bloque leur lancement jusque-là.
 
 Le script peut être relancé : Terraform ne recrée pas ce qui existe déjà, et `helm upgrade --install` met à jour l'application.
 
@@ -109,14 +114,27 @@ kubectl get pods,svc,pvc
 
 L'IP publique de l'application apparaît dans la colonne `EXTERNAL-IP` du Service `app-api`.
 
-| Route | Résultat attendu |
-|---|---|
-| `GET /health` | `{"status": "ok", "instance": "<nom du Pod>"}` |
-| `GET /items` | liste des éléments en base |
-| `POST /items` | crée un élément (`{"name": "..."}`) |
-| `/docs` | documentation interactive de l'API générée par FastAPI |
+| Méthode | Route | Résultat attendu |
+|---|---|---|
+| GET | `/health` | `{"status": "ok", "instance": "<nom du Pod>"}` si l'API **et** la base répondent, sinon code 503 |
+| GET | `/items` | liste des items en base |
+| POST | `/items` | crée un item (`{"name": "...", "description": "..."}`), code 201 |
+| GET | `/items/{id}` | lit un item, code 404 s'il n'existe pas |
+| PUT | `/items/{id}` | modifie un item |
+| DELETE | `/items/{id}` | supprime un item, code 204 |
+| GET | `/docs` | documentation interactive de l'API générée par FastAPI |
 
-Le champ `instance` de `/health` renvoie le nom du Pod qui a répondu : des appels successifs affichent les 2 replicas, ce qui montre la répartition de charge.
+### Vérifier la répartition de charge
+
+Le champ `instance` de `/health` renvoie le nom du Pod qui a répondu. Le load balancer répartit les **connexions**, pas les requêtes : avec le keep-alive, toutes les requêtes d'une même connexion arrivent au même Pod. Le test ouvre donc une nouvelle connexion par requête, puis compte les réponses par Pod :
+
+```powershell
+$ip = kubectl get service app-api -o jsonpath="{.status.loadBalancer.ingress[0].ip}"
+1..10 | ForEach-Object { (Invoke-RestMethod "http://$ip/health" -DisableKeepAlive).instance } |
+    Group-Object | Select-Object Name, Count
+```
+
+Les deux Pods de l'API apparaissent dans le résultat, chacun avec une partie des requêtes.
 
 ## Suppression
 
@@ -137,7 +155,8 @@ Supprime le cluster et toutes les ressources qu'il contient (load balancer, disq
 | PersistentVolumeClaim sans `storageClassName` | utilise la classe de stockage par défaut du cluster : le même chart fonctionne sur Minikube (tests locaux) et sur AKS |
 | Stratégie `Recreate` pour la base | un disque `ReadWriteOnce` ne peut être monté que par un seul Pod : l'ancien Pod doit être arrêté avant le démarrage du nouveau |
 | `PGDATA` dans un sous-dossier | un disque Azure neuf contient un dossier `lost+found`, et PostgreSQL refuse de s'initialiser dans un dossier non vide |
-| `readinessProbe` sur `/health` | le load balancer n'envoie du trafic qu'aux Pods de l'API effectivement prêts |
+| initContainer `pg_isready` devant l'API | l'API ne démarre qu'une fois PostgreSQL prêt : aucun redémarrage au déploiement |
+| `readinessProbe` sur `/health` | `/health` vérifie aussi la base : le load balancer n'envoie du trafic qu'aux Pods de l'API prêts et connectés à la base |
 | Annotations `checksum/config` et `checksum/secret` | les Pods de l'API sont recréés automatiquement quand la configuration ou le secret change |
 | Abonnement Azure lu dans `ARM_SUBSCRIPTION_ID` | aucun identifiant d'abonnement dans le dépôt public |
 
@@ -145,9 +164,9 @@ Supprime le cluster et toutes les ressources qu'il contient (load balancer, disq
 
 | Membre | Périmètre |
 |---|---|
-| Personne A | application FastAPI, tests, Dockerfile, pipeline CI |
-| Personne B | Terraform, chart Helm (base de données, Service), scripts de déploiement |
+| Aurélien | application FastAPI, tests, Dockerfile, Docker Compose, pipeline CI, test de bout en bout |
+| Yann | Terraform, chart Helm (base de données, Services, initContainer), scripts de déploiement |
 
-Workflow Git : une branche par tâche (`feat/`, `infra/`, `fix/`, `docs/`), fusion dans `main` par pull request relue par l'autre membre.
+Workflow Git : une branche par tâche (`feat/`, `infra/`, `fix/`, `docs/`), fusion dans `main` par pull request. La branche `main` est protégée : une approbation de l'autre membre et une CI au vert sont obligatoires avant toute fusion.
 
 Documentation de l'application (API, tests, Docker, CI/CD) : [app/README.md](app/README.md)
