@@ -1,3 +1,6 @@
+import socket
+from contextlib import asynccontextmanager
+
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -38,7 +41,7 @@ def health(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
     except Exception:
         raise HTTPException(status_code=503, detail="Base de données indisponible")
-    return {"status": "ok"}
+    return {"status": "ok", "instance": socket.gethostname()}
 
 
 @app.post("/items", response_model=ItemOut, status_code=201)
